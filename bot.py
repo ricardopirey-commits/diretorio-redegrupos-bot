@@ -25,6 +25,11 @@ LINK_DIVULGACAO_WA = os.getenv(
     "LINK_DIVULGACAO_WA", "https://wa.me/5519990302118?s=t"
 )
 
+PIX_COPIA_COLA_VITALICIO = os.getenv(
+    "PIX_COPIA_COLA_VITALICIO",
+    "00020101021126580014br.gov.bcb.pix013691550829-5735-4b0b-a508-d5fd644c0c8652040000530398654043.505802BR592350 8 1 R P DA F JUSTINO6008CAMPINAS62070503***63043D7A",
+)
+
 VALOR_VITALICIO = 3.50
 
 TEXTO_TUTORIAL = (
@@ -34,7 +39,7 @@ TEXTO_TUTORIAL = (
     "2️⃣ *Adicionar seu Grupo, Canal ou Bot:*\n"
     "Toque em *Adicionar Grupos*, *Adicionar Canal* ou *Adicionar Bots*, escolha o local e a plataforma, preencha categoria, *@usuario*, foto, descrição, regra e link, e envie para análise da moderação.\n\n"
     "3️⃣ *Acesso Vitalício (R$ 3,50):*\n"
-    "Pagamento único para liberar busca e cadastro. Após pagar, toque em *Já paguei — Verificar / Liberar Acesso* e aguarde a confirmação.\n\n"
+    "Pagamento único para liberar busca e cadastro. Após pagar, você pode enviar o comprovante ou tocar em *Já paguei — Verificar / Liberar Acesso* e aguardar a confirmação.\n\n"
     "4️⃣ *Reportar link ou falar com suporte:*\n"
     "Encontrou link quebrado? Use *⚠️ Reportar Link Inválido* no resultado. Precisa de ajuda humana? Toque em *🛟 Suporte (Falar com Humano)*."
 )
@@ -378,6 +383,48 @@ def cmd_liberar(message):
     pass
 
 
+@bot.message_handler(commands=["recusar"])
+def cmd_recusar(message):
+  if not is_moderador(message.from_user.id):
+    return
+  partes = message.text.split(maxsplit=2)
+  if len(partes) < 2 or not partes[1].isdigit():
+    bot.reply_to(
+        message,
+        "Uso: `/recusar ID_DO_USUARIO [motivo opcional]`",
+        parse_mode="Markdown",
+    )
+    return
+
+  alvo_uid = int(partes[1])
+  motivo = partes[2].strip() if len(partes) > 2 else ""
+  PAGAMENTOS_PENDENTES.pop(alvo_uid, None)
+  firebase_db.salvar_pagamento_pendente(alvo_uid, None)
+
+  bot.reply_to(
+      message,
+      f"❌ Pagamento do usuário `{alvo_uid}` recusado.",
+      parse_mode="Markdown",
+  )
+
+  aviso = (
+      "⚠️ *Pagamento não confirmado / recusado.*\n"
+      "Confira o valor de *R$ 3,50* e os dados do Pix, envie o comprovante ou fale com o suporte."
+  )
+  if motivo:
+    aviso += f"\n📌 *Motivo:* {motivo}"
+
+  try:
+    bot.send_message(
+        alvo_uid,
+        aviso,
+        parse_mode="Markdown",
+        reply_markup=teclado_menu_principal(alvo_uid),
+    )
+  except Exception:
+    pass
+
+
 def enviar_cobranca_vitalicia(chat_id: int, uid: int):
   tx_id = PAGAMENTOS_PENDENTES.get(uid) or str(uuid.uuid4())[:10].upper()
   PAGAMENTOS_PENDENTES[uid] = tx_id
@@ -386,6 +433,10 @@ def enviar_cobranca_vitalicia(chat_id: int, uid: int):
   markup = types.InlineKeyboardMarkup(row_width=1)
   markup.add(
       types.InlineKeyboardButton(
+          "📎 Enviar Comprovante",
+          callback_data=f"enviar_comp_{uid}",
+      ),
+      types.InlineKeyboardButton(
           "✅ Já paguei — Verificar / Liberar Acesso",
           callback_data=f"verificar_pgto_{uid}",
       ),
@@ -393,13 +444,13 @@ def enviar_cobranca_vitalicia(chat_id: int, uid: int):
       types.InlineKeyboardButton("⬅️ Voltar ao Menu", callback_data="voltar_menu"),
   )
 
-  pix_copia_cola = f"00020101021226800014br.gov.bcb.pix...TXID{tx_id}52040000530398654043.505802BR"
   bot.send_message(
       chat_id,
       f"🔐 *Acesso Vitalício Necessário*\n\n"
       f"Para buscar ou adicionar Grupos, Canais e Bots, o acesso vitalício custa *R$ {VALOR_VITALICIO:.2f}* (pagamento único).\n\n"
       f"📌 *Transação:* `{tx_id}`\n"
-      f"💠 *Pix Copia e Cola:*\n`{pix_copia_cola}`",
+      f"💠 *Pix Copia e Cola (R$ 3,50):*\n`{PIX_COPIA_COLA_VITALICIO}`\n\n"
+      f"Após pagar, você pode tocar em *Enviar Comprovante* (foto ou documento) e depois em *Já paguei*.",
       parse_mode="Markdown",
       reply_markup=markup,
   )
@@ -412,6 +463,23 @@ def cb_pagar_vitalicio(call):
   if is_banido(uid):
     return
   enviar_cobranca_vitalicia(call.message.chat.id, uid)
+
+
+@bot.callback_query_handler(
+    func=lambda call: call.data.startswith("enviar_comp_")
+)
+def cb_enviar_comprovante(call):
+  uid = call.from_user.id
+  if is_banido(uid):
+    return
+  bot.answer_callback_query(call.id)
+  sessao = get_sessao(uid)
+  sessao["aguardando"] = "comprovante_pgto"
+  bot.send_message(
+      call.message.chat.id,
+      "📎 Envie agora a *foto ou o arquivo/documento* do seu comprovante Pix aqui no chat:",
+      parse_mode="Markdown",
+  )
 
 
 @bot.callback_query_handler(
@@ -428,7 +496,7 @@ def cb_verificar_pgto(call):
       f"💳 *Verificação de Pagamento (R$ {VALOR_VITALICIO:.2f})*\n"
       f"Usuário ID: `{uid}` (@{call.from_user.username or 'sem_user'})\n"
       f"TxID: `{tx_id}`\n"
-      f"Liberar: `/liberar {uid}` | Banir: `/banir {uid}`"
+      f"Liberar: `/liberar {uid}` | Recusar: `/recusar {uid}` | Banir: `/banir {uid}`"
   )
   bot.send_message(
       call.message.chat.id,
@@ -1228,6 +1296,41 @@ def receber_foto(message):
   if is_banido(uid):
     return
   sessao = get_sessao(uid)
+
+  if sessao.get("aguardando") == "comprovante_pgto":
+    sessao["aguardando"] = None
+    tx_id = PAGAMENTOS_PENDENTES.get(uid, "N/A")
+    username_fmt = (
+        f"@{message.from_user.username}"
+        if message.from_user.username
+        else "sem_user"
+    )
+    legenda_comp = (
+        f"🧾 *COMPROVANTE DE PAGAMENTO (R$ {VALOR_VITALICIO:.2f})*\n"
+        f"Usuário ID: `{uid}` ({username_fmt})\n"
+        f"TxID: `{tx_id}`\n\n"
+        f"Liberar: `/liberar {uid}`\n"
+        f"Recusar: `/recusar {uid}`\n"
+        f"Banir: `/banir {uid}`"
+    )
+    for mod_id in MOD_IDS:
+      try:
+        bot.send_photo(
+            mod_id,
+            message.photo[-1].file_id,
+            caption=legenda_comp,
+            parse_mode="Markdown",
+        )
+      except Exception:
+        continue
+    bot.send_message(
+        message.chat.id,
+        "✅ *Comprovante enviado!* Agora aguarde a conferência da moderação.",
+        parse_mode="Markdown",
+        reply_markup=teclado_menu_principal(uid),
+    )
+    return
+
   item_id = sessao.get("item_id")
 
   if sessao.get("aguardando") == "foto" and item_id in BANCO_ITENS:
@@ -1245,6 +1348,47 @@ def receber_foto(message):
     else:
       sessao["aguardando"] = None
       enviar_painel_item(message.chat.id, BANCO_ITENS[item_id])
+
+
+@bot.message_handler(content_types=["document"])
+def receber_documento(message):
+  uid = message.from_user.id
+  if is_banido(uid):
+    return
+  sessao = get_sessao(uid)
+
+  if sessao.get("aguardando") == "comprovante_pgto":
+    sessao["aguardando"] = None
+    tx_id = PAGAMENTOS_PENDENTES.get(uid, "N/A")
+    username_fmt = (
+        f"@{message.from_user.username}"
+        if message.from_user.username
+        else "sem_user"
+    )
+    legenda_comp = (
+        f"🧾 *COMPROVANTE DE PAGAMENTO — DOCUMENTO (R$ {VALOR_VITALICIO:.2f})*\n"
+        f"Usuário ID: `{uid}` ({username_fmt})\n"
+        f"TxID: `{tx_id}`\n\n"
+        f"Liberar: `/liberar {uid}`\n"
+        f"Recusar: `/recusar {uid}`\n"
+        f"Banir: `/banir {uid}`"
+    )
+    for mod_id in MOD_IDS:
+      try:
+        bot.send_document(
+            mod_id,
+            message.document.file_id,
+            caption=legenda_comp,
+            parse_mode="Markdown",
+        )
+      except Exception:
+        continue
+    bot.send_message(
+        message.chat.id,
+        "✅ *Comprovante enviado!* Agora aguarde a conferência da moderação.",
+        parse_mode="Markdown",
+        reply_markup=teclado_menu_principal(uid),
+    )
 
 
 @bot.message_handler(func=lambda m: True, content_types=["text"])
