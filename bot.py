@@ -13,16 +13,16 @@ MOD_IDS = {
 }
 
 LINK_SUPORTE_HUMANO = os.getenv(
-    "LINK_SUPORTE_HUMANO", "https://t.me/SEU_USUARIO_SUPORTE"
+    "LINK_SUPORTE_HUMANO", "https://t.me/ricardorgb"
 )
 LINK_DIVULGACAO_TG = os.getenv(
-    "LINK_DIVULGACAO_TG", "https://t.me/SEU_BOT_DIVULGACAO"
+    "LINK_DIVULGACAO_TG", "https://t.me/divulgaautomaticorgbBot"
 )
 LINK_IPTV_P2P = os.getenv(
-    "LINK_IPTV_P2P", "https://t.me/SEU_BOT_IPTV_P2P"
+    "LINK_IPTV_P2P", "https://wa.me/message/UBIRRLBJRNDUP1"
 )
 LINK_DIVULGACAO_WA = os.getenv(
-    "LINK_DIVULGACAO_WA", "https://wa.me/5519999999999"
+    "LINK_DIVULGACAO_WA", "https://wa.me/5519990302118?s=t"
 )
 
 VALOR_VITALICIO = 3.50
