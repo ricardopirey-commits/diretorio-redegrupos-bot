@@ -39,7 +39,7 @@ TEXTO_TUTORIAL = (
     "2️⃣ *Adicionar seu Grupo, Canal ou Bot:*\n"
     "Toque em *Adicionar Grupos*, *Adicionar Canal* ou *Adicionar Bots*, escolha o local e a plataforma, preencha categoria, *@usuario*, foto, descrição, regra e link, e envie para análise da moderação.\n\n"
     "3️⃣ *Acesso Vitalício (R$ 3,50):*\n"
-    "Pagamento único para liberar busca e cadastro. Após pagar, você pode enviar o comprovante ou tocar em *Já paguei — Verificar / Liberar Acesso* e aguardar a confirmação.\n\n"
+    "Pagamento único para liberar busca e cadastro. Após pagar, toque em *Já paguei — Verificar / Liberar Acesso*, envie o comprovante (foto ou documento) e aguarde a confirmação.\n\n"
     "4️⃣ *Reportar link ou falar com suporte:*\n"
     "Encontrou link quebrado? Use *⚠️ Reportar Link Inválido* no resultado. Precisa de ajuda humana? Toque em *🛟 Suporte (Falar com Humano)*."
 )
@@ -353,7 +353,7 @@ def cmd_excluir_item(message):
   )
 
 
-@bot.message_handler(commands=["liberar"])
+@bot.message_handler(commands=["liberar", "aprovar"])
 def cmd_liberar(message):
   if not is_moderador(message.from_user.id):
     return
@@ -433,10 +433,6 @@ def enviar_cobranca_vitalicia(chat_id: int, uid: int):
   markup = types.InlineKeyboardMarkup(row_width=1)
   markup.add(
       types.InlineKeyboardButton(
-          "📎 Enviar Comprovante",
-          callback_data=f"enviar_comp_{uid}",
-      ),
-      types.InlineKeyboardButton(
           "✅ Já paguei — Verificar / Liberar Acesso",
           callback_data=f"verificar_pgto_{uid}",
       ),
@@ -450,7 +446,7 @@ def enviar_cobranca_vitalicia(chat_id: int, uid: int):
       f"Para buscar ou adicionar Grupos, Canais e Bots, o acesso vitalício custa *R$ {VALOR_VITALICIO:.2f}* (pagamento único).\n\n"
       f"📌 *Transação:* `{tx_id}`\n"
       f"💠 *Pix Copia e Cola (R$ 3,50):*\n`{PIX_COPIA_COLA_VITALICIO}`\n\n"
-      f"Após pagar, você pode tocar em *Enviar Comprovante* (foto ou documento) e depois em *Já paguei*.",
+      f"Após pagar, toque em *Já paguei — Verificar / Liberar Acesso* e envie o comprovante (foto ou documento) para análise.",
       parse_mode="Markdown",
       reply_markup=markup,
   )
@@ -466,23 +462,6 @@ def cb_pagar_vitalicio(call):
 
 
 @bot.callback_query_handler(
-    func=lambda call: call.data.startswith("enviar_comp_")
-)
-def cb_enviar_comprovante(call):
-  uid = call.from_user.id
-  if is_banido(uid):
-    return
-  bot.answer_callback_query(call.id)
-  sessao = get_sessao(uid)
-  sessao["aguardando"] = "comprovante_pgto"
-  bot.send_message(
-      call.message.chat.id,
-      "📎 Envie agora a *foto ou o arquivo/documento* do seu comprovante Pix aqui no chat:",
-      parse_mode="Markdown",
-  )
-
-
-@bot.callback_query_handler(
     func=lambda call: call.data.startswith("verificar_pgto_")
 )
 def cb_verificar_pgto(call):
@@ -490,7 +469,7 @@ def cb_verificar_pgto(call):
   if is_banido(uid):
     return
   tx_id = PAGAMENTOS_PENDENTES.get(uid, "N/A")
-  bot.answer_callback_query(call.id, "Solicitação enviada para verificação.")
+  bot.answer_callback_query(call.id, "Envie o comprovante para análise.")
 
   notificar_moderadores(
       f"💳 *Verificação de Pagamento (R$ {VALOR_VITALICIO:.2f})*\n"
@@ -498,11 +477,13 @@ def cb_verificar_pgto(call):
       f"TxID: `{tx_id}`\n"
       f"Liberar: `/liberar {uid}` | Recusar: `/recusar {uid}` | Banir: `/banir {uid}`"
   )
+
+  sessao = get_sessao(uid)
+  sessao["aguardando"] = "comprovante_pgto"
   bot.send_message(
       call.message.chat.id,
-      "⏳ Pagamento enviado para conferência. Assim que aprovado, seu acesso será liberado.",
+      "📎 Envie agora a *foto ou o arquivo/documento* do seu comprovante Pix aqui no chat para análise:",
       parse_mode="Markdown",
-      reply_markup=teclado_menu_principal(uid),
   )
 
 
@@ -1325,9 +1306,8 @@ def receber_foto(message):
         continue
     bot.send_message(
         message.chat.id,
-        "✅ *Comprovante enviado!* Agora aguarde a conferência da moderação.",
+        "⏳ *Comprovante recebido!* Aguarde a análise da moderação para liberação do seu acesso.",
         parse_mode="Markdown",
-        reply_markup=teclado_menu_principal(uid),
     )
     return
 
@@ -1385,9 +1365,8 @@ def receber_documento(message):
         continue
     bot.send_message(
         message.chat.id,
-        "✅ *Comprovante enviado!* Agora aguarde a conferência da moderação.",
+        "⏳ *Comprovante recebido!* Aguarde a análise da moderação para liberação do seu acesso.",
         parse_mode="Markdown",
-        reply_markup=teclado_menu_principal(uid),
     )
 
 
