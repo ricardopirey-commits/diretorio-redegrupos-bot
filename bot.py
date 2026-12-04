@@ -7,10 +7,17 @@ import firebase_db
 
 TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "SEU_TOKEN_AQUI")
 
-MOD_IDS_RAW = os.getenv("MOD_TELEGRAM_IDS", os.getenv("ADMIN_TELEGRAM_ID", "8986777208"))
+ADMIN_ID_PADRAO = 8986777208
+MOD_IDS_RAW = os.getenv(
+    "MOD_TELEGRAM_IDS",
+    os.getenv("ADMIN_TELEGRAM_ID", str(ADMIN_ID_PADRAO)),
+)
 MOD_IDS = {
     int(x.strip()) for x in MOD_IDS_RAW.split(",") if x.strip().isdigit()
 }
+MOD_IDS.discard(0)
+if not MOD_IDS:
+  MOD_IDS.add(ADMIN_ID_PADRAO)
 
 LINK_SUPORTE_HUMANO = os.getenv(
     "LINK_SUPORTE_HUMANO", "https://t.me/ricardorgb"
@@ -140,7 +147,8 @@ def notificar_moderadores(texto: str, reply_markup=None):
       bot.send_message(
           mod_id, texto, parse_mode="Markdown", reply_markup=reply_markup
       )
-    except Exception:
+    except Exception as e:
+      print("ERRO_NOTIFICAR_MOD:", mod_id, e)
       continue
 
 
@@ -1287,22 +1295,23 @@ def receber_foto(message):
         else "sem_user"
     )
     legenda_comp = (
-        f"🧾 *COMPROVANTE DE PAGAMENTO (R$ {VALOR_VITALICIO:.2f})*\n"
-        f"Usuário ID: `{uid}` ({username_fmt})\n"
-        f"TxID: `{tx_id}`\n\n"
-        f"Liberar: `/liberar {uid}`\n"
-        f"Recusar: `/recusar {uid}`\n"
-        f"Banir: `/banir {uid}`"
+        f"🧾 COMPROVANTE DE PAGAMENTO (R$ {VALOR_VITALICIO:.2f})\n"
+        f"Usuário ID: {uid} ({username_fmt})\n"
+        f"TxID: {tx_id}\n\n"
+        f"Liberar: /liberar {uid}\n"
+        f"Recusar: /recusar {uid}\n"
+        f"Banir: /banir {uid}"
     )
+    print("ENVIANDO_COMPROVANTE_FOTO_MODS:", MOD_IDS)
     for mod_id in MOD_IDS:
       try:
         bot.send_photo(
             mod_id,
             message.photo[-1].file_id,
             caption=legenda_comp,
-            parse_mode="Markdown",
         )
-      except Exception:
+      except Exception as e:
+        print("ERRO_COMPROVANTE_FOTO_MOD:", mod_id, e)
         continue
     bot.send_message(
         message.chat.id,
@@ -1346,22 +1355,23 @@ def receber_documento(message):
         else "sem_user"
     )
     legenda_comp = (
-        f"🧾 *COMPROVANTE DE PAGAMENTO — DOCUMENTO (R$ {VALOR_VITALICIO:.2f})*\n"
-        f"Usuário ID: `{uid}` ({username_fmt})\n"
-        f"TxID: `{tx_id}`\n\n"
-        f"Liberar: `/liberar {uid}`\n"
-        f"Recusar: `/recusar {uid}`\n"
-        f"Banir: `/banir {uid}`"
+        f"🧾 COMPROVANTE DE PAGAMENTO — DOCUMENTO (R$ {VALOR_VITALICIO:.2f})\n"
+        f"Usuário ID: {uid} ({username_fmt})\n"
+        f"TxID: {tx_id}\n\n"
+        f"Liberar: /liberar {uid}\n"
+        f"Recusar: /recusar {uid}\n"
+        f"Banir: /banir {uid}"
     )
+    print("ENVIANDO_COMPROVANTE_DOC_MODS:", MOD_IDS)
     for mod_id in MOD_IDS:
       try:
         bot.send_document(
             mod_id,
             message.document.file_id,
             caption=legenda_comp,
-            parse_mode="Markdown",
         )
-      except Exception:
+      except Exception as e:
+        print("ERRO_COMPROVANTE_DOC_MOD:", mod_id, e)
         continue
     bot.send_message(
         message.chat.id,
