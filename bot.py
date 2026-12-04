@@ -7,7 +7,7 @@ import firebase_db
 
 TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "SEU_TOKEN_AQUI")
 
-MOD_IDS_RAW = os.getenv("MOD_TELEGRAM_IDS", os.getenv("ADMIN_TELEGRAM_ID", "0"))
+MOD_IDS_RAW = os.getenv("MOD_TELEGRAM_IDS", os.getenv("ADMIN_TELEGRAM_ID", "8986777208"))
 MOD_IDS = {
     int(x.strip()) for x in MOD_IDS_RAW.split(",") if x.strip().isdigit()
 }
