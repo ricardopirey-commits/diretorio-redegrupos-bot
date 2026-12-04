@@ -27,6 +27,18 @@ LINK_DIVULGACAO_WA = os.getenv(
 
 VALOR_VITALICIO = 3.50
 
+TEXTO_TUTORIAL = (
+    "📖 *Como Usar o Diretório RedeGrupos*\n\n"
+    "1️⃣ *Buscar Grupos, Canais e Bots:*\n"
+    "No menu principal, toque em *Grupos*, *Canais* ou *Bots*, escolha *Cidades*, *Estados* ou *Bairros*, selecione a *UF* e a *cidade* para ver os resultados aprovados.\n\n"
+    "2️⃣ *Adicionar seu Grupo, Canal ou Bot:*\n"
+    "Toque em *Adicionar Grupos*, *Adicionar Canal* ou *Adicionar Bots*, escolha o local e a plataforma, preencha categoria, *@usuario*, foto, descrição, regra e link, e envie para análise da moderação.\n\n"
+    "3️⃣ *Acesso Vitalício (R$ 3,50):*\n"
+    "Pagamento único para liberar busca e cadastro. Após pagar, toque em *Já paguei — Verificar / Liberar Acesso* e aguarde a confirmação.\n\n"
+    "4️⃣ *Reportar link ou falar com suporte:*\n"
+    "Encontrou link quebrado? Use *⚠️ Reportar Link Inválido* no resultado. Precisa de ajuda humana? Toque em *🛟 Suporte (Falar com Humano)*."
+)
+
 CATEGORIAS_GRUPOS = [
     "Academia",
     "Amizade",
@@ -178,6 +190,11 @@ def teclado_menu_principal(uid: int):
           "🛟 Suporte (Falar com Humano)", url=LINK_SUPORTE_HUMANO
       )
   )
+  markup.add(
+      types.InlineKeyboardButton(
+          "📖 Como Usar o Bot", callback_data="abrir_tutorial"
+      )
+  )
 
   if is_moderador(uid):
     pendentes = sum(
@@ -217,6 +234,33 @@ def cmd_start(message):
   bot.send_message(
       message.chat.id,
       f"🏠 *Menu Principal*\n{status_acesso}\n\nEscolha uma opção abaixo:",
+      parse_mode="Markdown",
+      reply_markup=teclado_menu_principal(uid),
+  )
+
+
+@bot.message_handler(commands=["tutorial", "ajuda"])
+def cmd_tutorial(message):
+  uid = message.from_user.id
+  if is_banido(uid):
+    return
+  bot.send_message(
+      message.chat.id,
+      TEXTO_TUTORIAL,
+      parse_mode="Markdown",
+      reply_markup=teclado_menu_principal(uid),
+  )
+
+
+@bot.callback_query_handler(func=lambda call: call.data == "abrir_tutorial")
+def cb_abrir_tutorial(call):
+  bot.answer_callback_query(call.id)
+  uid = call.from_user.id
+  if is_banido(uid):
+    return
+  bot.send_message(
+      call.message.chat.id,
+      TEXTO_TUTORIAL,
       parse_mode="Markdown",
       reply_markup=teclado_menu_principal(uid),
   )
