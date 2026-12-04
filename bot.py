@@ -144,9 +144,7 @@ def normalizar_username(texto: str) -> str | None:
 def notificar_moderadores(texto: str, reply_markup=None):
   for mod_id in MOD_IDS:
     try:
-      bot.send_message(
-          mod_id, texto, parse_mode="Markdown", reply_markup=reply_markup
-      )
+      bot.send_message(mod_id, texto, reply_markup=reply_markup)
     except Exception as e:
       print("ERRO_NOTIFICAR_MOD:", mod_id, e)
       continue
@@ -480,10 +478,10 @@ def cb_verificar_pgto(call):
   bot.answer_callback_query(call.id, "Envie o comprovante para análise.")
 
   notificar_moderadores(
-      f"💳 *Verificação de Pagamento (R$ {VALOR_VITALICIO:.2f})*\n"
-      f"Usuário ID: `{uid}` (@{call.from_user.username or 'sem_user'})\n"
-      f"TxID: `{tx_id}`\n"
-      f"Liberar: `/liberar {uid}` | Recusar: `/recusar {uid}` | Banir: `/banir {uid}`"
+      f"💳 Verificação de Pagamento (R$ {VALOR_VITALICIO:.2f})\n"
+      f"Usuário ID: {uid} (@{call.from_user.username or 'sem_user'})\n"
+      f"TxID: {tx_id}\n"
+      f"Liberar: /liberar {uid} | Recusar: /recusar {uid} | Banir: /banir {uid}"
   )
 
   sessao = get_sessao(uid)
@@ -625,15 +623,15 @@ def cb_reportar_link(call):
     local = f"{item['bairro']} ({local})"
 
   notificar_moderadores(
-      f"🚨 *LINK INVÁLIDO REPORTADO*\n"
-      f"Cadastro ID: `{item['id']}`\n"
+      f"🚨 LINK INVÁLIDO REPORTADO\n"
+      f"Cadastro ID: {item['id']}\n"
       f"Tipo/Plat: {item['tipo'].title()} — {item['plataforma']}\n"
       f"Categoria: {item.get('categoria') or '-'}\n"
       f"Local: {local}\n"
       f"Link reportado: {item['link'] or '-'}\n"
-      f"Autor (@user): {item['autor_user']} (`{item['autor_id']}`)\n\n"
-      f"Excluir cadastro: `/excluir_item {item['id']}`\n"
-      f"Banir autor: `/banir {item['autor_id']}`"
+      f"Autor (@user): {item['autor_user']} ({item['autor_id']})\n\n"
+      f"Excluir cadastro: /excluir_item {item['id']}\n"
+      f"Banir autor: /banir {item['autor_id']}"
   )
 
 
