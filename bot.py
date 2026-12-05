@@ -44,7 +44,7 @@ TEXTO_TUTORIAL = (
     "1️⃣ *Buscar Grupos, Canais e Bots:*\n"
     "No menu principal, toque em *Grupos*, *Canais* ou *Bots*, escolha *Cidades*, *Estados* ou *Bairros*, selecione a *UF* e a *cidade* para ver os resultados aprovados.\n\n"
     "2️⃣ *Adicionar seu Grupo, Canal ou Bot:*\n"
-    "Toque em *Adicionar Grupos*, *Adicionar Canal* ou *Adicionar Bots*, escolha o local e a plataforma, preencha categoria, *@usuario*, foto, descrição, regra e link, e envie para análise da moderação.\n\n"
+    "Toque em *Adicionar Grupos*, *Adicionar Canal* ou *Adicionar Bots*, escolha o local e a plataforma, preencha categoria, *@usuario* ou nome completo, foto, descrição, regra e link, e envie para análise da moderação.\n\n"
     "3️⃣ *Acesso Vitalício (R$ 3,50):*\n"
     "Pagamento único para liberar busca e cadastro. Após pagar, toque em *Já paguei — Verificar / Liberar Acesso*, envie o comprovante (foto ou documento) e aguarde a confirmação.\n\n"
     "4️⃣ *Reportar link ou falar com suporte:*\n"
@@ -117,6 +117,37 @@ USUARIOS_VITALICIOS = _DADOS_INICIAIS["vitalicios"]
 USUARIOS_BANIDOS = _DADOS_INICIAIS["banidos"]
 PAGAMENTOS_PENDENTES = _DADOS_INICIAIS["pagamentos"]
 SESSAO = {}
+
+
+def enviar_seguro(
+    chat_id: int, texto: str, foto_id: str | None = None, reply_markup=None
+):
+  try:
+    if foto_id:
+      bot.send_photo(
+          chat_id,
+          foto_id,
+          caption=texto,
+          parse_mode="Markdown",
+          reply_markup=reply_markup,
+      )
+    else:
+      bot.send_message(
+          chat_id,
+          texto,
+          parse_mode="Markdown",
+          reply_markup=reply_markup,
+      )
+  except Exception:
+    try:
+      if foto_id:
+        bot.send_photo(
+            chat_id, foto_id, caption=texto, reply_markup=reply_markup
+        )
+      else:
+        bot.send_message(chat_id, texto, reply_markup=reply_markup)
+    except Exception as e:
+      print("ERRO_ENVIAR_SEGURO:", chat_id, e)
 
 
 def is_moderador(uid: int) -> bool:
@@ -493,14 +524,34 @@ def cb_verificar_pgto(call):
   )
 
 
-def enviar_card_moderacao(chat_id: int, item: dict):
+def enviar_resumo_autor(chat_id: int, item: dict):
   local = f"{item['cidade']} - {item['uf']}"
   if item.get("bairro"):
     local = f"{item['bairro']} ({local})"
 
   legenda = (
+      f"📋 *RESUMO DO CADASTRO ENVIADO* (`{item['id']}`)\n"
+      f"📌 *Tipo / Plataforma:* {item['tipo'].title()} — {item['plataforma']}\n"
+      f"🏷️ *Categoria:* {item.get('categoria') or '-'}\n"
+      f"📍 *Local:* {local}\n"
+      f"📝 *Descrição:* {item['descricao'] or '-'}\n"
+      f"📜 *Regra:* {item['regra'] or '-'}\n"
+      f"🔗 *Link:* {item['link'] or '-'}\n"
+      f"⏳ *Status:* Aguardando moderação"
+  )
+
+  enviar_seguro(chat_id, legenda, foto_id=item.get("foto_id"))
+
+
+def enviar_card_moderacao(chat_id: int, item: dict):
+  local = f"{item['cidade']} - {item['uf']}"
+  if item.get("bairro"):
+    local = f"{item['bairro']} ({local})"
+
+  nome_autor = item.get("autor_nome") or "-"
+  legenda = (
       f"🛡️ *ANÁLISE DE CADASTRO* (`{item['id']}`)\n"
-      f"👤 *Usuário (@user):* {item['autor_user']}\n"
+      f"👤 *Autor:* {nome_autor} ({item['autor_user']})\n"
       f"🆔 *ID do Autor:* `{item['autor_id']}`\n"
       f"📌 *Tipo / Plataforma:* {item['tipo'].title()} — {item['plataforma']}\n"
       f"🏷️ *Categoria:* {item.get('categoria') or '-'}\n"
@@ -520,18 +571,9 @@ def enviar_card_moderacao(chat_id: int, item: dict):
       ),
   )
 
-  if item.get("foto_id"):
-    bot.send_photo(
-        chat_id,
-        item["foto_id"],
-        caption=legenda,
-        parse_mode="Markdown",
-        reply_markup=markup,
-    )
-  else:
-    bot.send_message(
-        chat_id, legenda, parse_mode="Markdown", reply_markup=markup
-    )
+  enviar_seguro(
+      chat_id, legenda, foto_id=item.get("foto_id"), reply_markup=markup
+  )
 
 
 @bot.callback_query_handler(func=lambda call: call.data == "mod_fila")
@@ -594,10 +636,7 @@ def cb_mod_decisao(call):
       if acao == "aprovado"
       else f"⚠️ Seu cadastro `{item_id}` foi *RECUSADO* pela moderação."
   )
-  try:
-    bot.send_message(item["autor_id"], status_msg, parse_mode="Markdown")
-  except Exception:
-    pass
+  enviar_seguro(item["autor_id"], status_msg)
 
 
 @bot.callback_query_handler(
@@ -629,7 +668,7 @@ def cb_reportar_link(call):
       f"Categoria: {item.get('categoria') or '-'}\n"
       f"Local: {local}\n"
       f"Link reportado: {item['link'] or '-'}\n"
-      f"Autor (@user): {item['autor_user']} ({item['autor_id']})\n\n"
+      f"Autor: {item.get('autor_nome') or '-'} ({item['autor_user']}) — ID {item['autor_id']}\n\n"
       f"Excluir cadastro: /excluir_item {item['id']}\n"
       f"Banir autor: /banir {item['autor_id']}"
   )
@@ -734,10 +773,9 @@ def enviar_escolha_tipo_local(chat_id: int, local_label: str):
       types.InlineKeyboardButton("📢 Canal", callback_data="localtipo_canal"),
       types.InlineKeyboardButton("🤖 Bot", callback_data="localtipo_bot"),
   )
-  bot.send_message(
+  enviar_seguro(
       chat_id,
       f"📍 *{local_label}*\n\nAdicionar nesta cidade:",
-      parse_mode="Markdown",
       reply_markup=markup,
   )
 
@@ -759,10 +797,9 @@ def mostrar_resultados_busca(chat_id: int, uid: int, sessao: dict):
   ]
 
   if not encontrados:
-    bot.send_message(
+    enviar_seguro(
         chat_id,
         f"😕 Nenhum *{tipo}* aprovado encontrado em *{cidade} - {uf}* ainda.",
-        parse_mode="Markdown",
         reply_markup=teclado_menu_principal(uid),
     )
     return
@@ -796,18 +833,9 @@ def mostrar_resultados_busca(chat_id: int, uid: int, sessao: dict):
           )
       )
 
-    if it.get("foto_id"):
-      bot.send_photo(
-          chat_id,
-          it["foto_id"],
-          caption=legenda,
-          parse_mode="Markdown",
-          reply_markup=markup,
-      )
-    else:
-      bot.send_message(
-          chat_id, legenda, parse_mode="Markdown", reply_markup=markup
-      )
+    enviar_seguro(
+        chat_id, legenda, foto_id=it.get("foto_id"), reply_markup=markup
+    )
 
   bot.send_message(
       chat_id,
@@ -899,10 +927,9 @@ def cidade_selecionada(call):
 
   if sessao.get("escopo") == "bairros":
     sessao["aguardando"] = "bairro"
-    bot.send_message(
+    enviar_seguro(
         call.message.chat.id,
         f"🏘️ Cidade *{cidade} - {uf}* selecionada.\nDigite o nome do *Bairro*:",
-        parse_mode="Markdown",
     )
     return
 
@@ -966,19 +993,26 @@ def solicitar_categoria_ou_user(chat_id: int, uid: int, item: dict):
 
 def solicitar_autor_user(chat_id: int, uid: int, item: dict, username_tg: str = ""):
   sessao = get_sessao(uid)
-  sessao["aguardando"] = "autor_user"
-  sugestao = (
-      f"\nSeu @usuario atual no Telegram é `{username_tg}` — envie ele ou digite outro @usuario válido."
-      if username_tg
-      else "\nDigite seu `@usuario` (ex.: `@seunome`) para que o moderador possa falar com você caso precise."
-  )
-  bot.send_message(
-      chat_id,
-      f"👤 *Nome de usuário (@user) obrigatório para moderação*\n"
-      f"Para facilitar o contato do moderador caso precise, informe seu `@usuario`:"
-      f"{sugestao}",
-      parse_mode="Markdown",
-  )
+  if username_tg:
+    sessao["aguardando"] = "autor_user"
+    bot.send_message(
+        chat_id,
+        f"👤 *Nome de usuário (@user) obrigatório para moderação*\n"
+        f"Seu @usuario atual no Telegram é `{username_tg}` — envie ele ou digite outro @usuario válido.",
+        parse_mode="Markdown",
+    )
+  else:
+    sessao["aguardando"] = "autor_nome"
+    sugestao_nome = (
+        f"\nSeu nome no Telegram é `{item.get('autor_nome')}` — envie ele ou digite seu nome completo."
+        if item.get("autor_nome")
+        else "\nDigite seu *nome completo* para que o moderador possa identificar você."
+    )
+    enviar_seguro(
+        chat_id,
+        f"👤 *Identificação obrigatória para moderação*\n"
+        f"Como você não tem `@usuario` configurado, informe seu *nome completo*:{sugestao_nome}",
+    )
 
 
 @bot.callback_query_handler(func=lambda call: call.data.startswith("plat_"))
@@ -993,11 +1027,13 @@ def escolher_plataforma(call):
 
   item_id = str(uuid.uuid4())[:8]
   username_tg = f"@{call.from_user.username}" if call.from_user.username else ""
+  nome_tg = f"{call.from_user.first_name or ''} {call.from_user.last_name or ''}".strip()
 
   novo_item = {
       "id": item_id,
       "autor_id": uid,
       "autor_user": username_tg,
+      "autor_nome": nome_tg,
       "tipo": sessao.get("tipo", "grupo"),
       "plataforma": plataforma,
       "categoria": "",
@@ -1037,10 +1073,12 @@ def cb_categoria_grupo(call):
   sessao = get_sessao(uid)
   sessao["item_id"] = item_id
 
-  if not item.get("autor_user"):
+  if not item.get("autor_user") and not item.get("autor_nome"):
     solicitar_autor_user(
         call.message.chat.id, uid, item, sessao.get("username_tg_atual", "")
     )
+  elif not item.get("autor_user"):
+    solicitar_autor_user(call.message.chat.id, uid, item, "")
   else:
     sessao["aguardando"] = "foto"
     enviar_painel_item(call.message.chat.id, item)
@@ -1088,11 +1126,13 @@ def enviar_painel_item(chat_id: int, item: dict):
   if item.get("bairro"):
     local = f"{item['bairro']} ({local})"
 
+  identificacao_mod = item.get("autor_user") or item.get("autor_nome") or "_Pendente_"
+
   texto = (
       f"📋 *Dados do seu {item['tipo'].title()} ({item['plataforma']})*\n"
       f"🏷️ *Categoria:* {item.get('categoria') or '_Não definida_'}\n"
       f"📍 *Local:* {local}\n"
-      f"👤 *Contato moderação (@user):* {item.get('autor_user') or '_Pendente_'}\n"
+      f"👤 *Contato moderação:* {identificacao_mod}\n"
       f"⏳ *Status:* `{item.get('status', 'pendente')}`\n\n"
       f"1️⃣ *Imagem ou logo:* {'✅ Enviada' if item['foto_id'] else '❌ Não enviada'}\n"
       f"2️⃣ *Descrição curta:* {item['descricao'] or '_Não definida_'}\n"
@@ -1100,18 +1140,12 @@ def enviar_painel_item(chat_id: int, item: dict):
       f"4️⃣ *Link:* {item['link'] or '_Não definido_'}"
   )
 
-  if item.get("foto_id"):
-    bot.send_photo(
-        chat_id,
-        item["foto_id"],
-        caption=texto,
-        parse_mode="Markdown",
-        reply_markup=teclado_painel_item(item["id"]),
-    )
-  else:
-    bot.send_message(
-        chat_id, texto, parse_mode="Markdown", reply_markup=teclado_painel_item(item["id"])
-    )
+  enviar_seguro(
+      chat_id,
+      texto,
+      foto_id=item.get("foto_id"),
+      reply_markup=teclado_painel_item(item["id"]),
+  )
 
 
 @bot.callback_query_handler(
@@ -1126,24 +1160,31 @@ def cb_enviar_analise(call):
   item_id = call.data.replace("enviar_analise_", "")
   item = BANCO_ITENS.get(item_id)
   if not item:
-    return
-
-  if not item.get("autor_user") or not item.get("link") or not item.get("categoria"):
     bot.send_message(
         call.message.chat.id,
-        "⚠️ Preencha a *categoria*, seu *@usuario* e o *4- Link* antes de enviar para análise.",
+        "⚠️ Cadastro não encontrado. Inicie novamente pelo menu.",
+    )
+    return
+
+  identificacao_ok = bool(item.get("autor_user") or item.get("autor_nome"))
+  if not identificacao_ok or not item.get("link") or not item.get("categoria"):
+    bot.send_message(
+        call.message.chat.id,
+        "⚠️ Preencha a *categoria*, sua *identificação (@usuario ou nome completo)* e o *4- Link* antes de enviar para análise.",
         parse_mode="Markdown",
     )
     return
+
+  if not item.get("autor_user"):
+    item["autor_user"] = "sem_user"
 
   item["status"] = "pendente"
   firebase_db.salvar_item(item_id, item)
   SESSAO.pop(uid, None)
 
-  enviar_card_moderacao(call.message.chat.id, item)
+  enviar_resumo_autor(call.message.chat.id, item)
   for mod_id in MOD_IDS:
-    if mod_id != call.message.chat.id:
-      enviar_card_moderacao(mod_id, item)
+    enviar_card_moderacao(mod_id, item)
 
   bot.send_message(
       call.message.chat.id,
@@ -1329,12 +1370,17 @@ def receber_foto(message):
       enviar_painel_item(message.chat.id, BANCO_ITENS[item_id])
       bot.send_message(
           message.chat.id,
-          "2️⃣ Agora digite uma *descrição curta*:",
+          "✅ *Imagem/logo salva!* 2️⃣ Agora digite uma *descrição curta*:",
           parse_mode="Markdown",
       )
     else:
       sessao["aguardando"] = None
       enviar_painel_item(message.chat.id, BANCO_ITENS[item_id])
+      bot.send_message(
+          message.chat.id,
+          "✅ *Imagem/logo atualizada!* Toque em *📤 Enviar para Análise da Moderação* quando estiver pronto.",
+          parse_mode="Markdown",
+      )
 
 
 @bot.message_handler(content_types=["document"])
@@ -1415,13 +1461,36 @@ def receber_texto(message):
     item["categoria"] = texto.title()
     item["status"] = "pendente"
     firebase_db.salvar_item(item_id, item)
-    if not item.get("autor_user"):
+    if not item.get("autor_user") and not item.get("autor_nome"):
       solicitar_autor_user(
           message.chat.id, uid, item, sessao.get("username_tg_atual", "")
       )
+    elif not item.get("autor_user"):
+      solicitar_autor_user(call_id := message.chat.id, uid, item, "")
     else:
       sessao["aguardando"] = None
       enviar_painel_item(message.chat.id, item)
+    return
+
+  if aguardando == "autor_nome":
+    if len(texto) < 3:
+      bot.send_message(
+          message.chat.id,
+          "⚠️ Digite um *nome completo* válido (pelo menos 3 letras).",
+          parse_mode="Markdown",
+      )
+      return
+    item["autor_nome"] = texto
+    if not item.get("autor_user"):
+      item["autor_user"] = "sem_user"
+    firebase_db.salvar_item(item_id, item)
+    sessao["aguardando"] = "foto"
+    enviar_painel_item(message.chat.id, item)
+    bot.send_message(
+        message.chat.id,
+        "1️⃣ Agora envie a *imagem ou logo* (ou clique nos botões do painel):",
+        parse_mode="Markdown",
+    )
     return
 
   if aguardando == "autor_user":
