@@ -1,4 +1,5 @@
 import os
+import time
 import uuid
 import telebot
 from telebot import types
@@ -42,9 +43,9 @@ VALOR_VITALICIO = 3.50
 TEXTO_TUTORIAL = (
     "📖 *Como Usar o Diretório RedeGrupos*\n\n"
     "1️⃣ *Buscar Grupos, Canais e Bots:*\n"
-    "No menu principal, toque em *Grupos*, *Canais* ou *Bots*, escolha *Cidades*, *Estados* ou *Bairros*, selecione a *UF*, a *cidade* e a *categoria* para ver os resultados aprovados.\n\n"
+    "No menu principal, toque em *Grupos*, *Canais* ou *Bots*, escolha *Cidades*, *Estados*, *Bairros* ou *Nível Brasil*, selecione a localização e a *categoria* para ver os resultados aprovados.\n\n"
     "2️⃣ *Adicionar seu Grupo, Canal ou Bot:*\n"
-    "Toque em *Adicionar Grupos*, *Adicionar Canal* ou *Adicionar Bots*, escolha o local e a plataforma, preencha categoria, *@usuario* ou nome completo, foto, descrição, regra e link, e envie para análise da moderação.\n\n"
+    "Toque em *Adicionar Grupos*, *Adicionar Canal* ou *Adicionar Bots*, escolha o local (incluindo *Nível Brasil*) e a plataforma, preencha categoria, *@usuario* ou nome completo, foto, descrição, regra e link, e envie para análise da moderação.\n\n"
     "3️⃣ *Acesso Vitalício (R$ 3,50):*\n"
     "Pagamento único para liberar busca e cadastro. Após pagar, toque em *Já paguei — Verificar / Liberar Acesso*, envie o comprovante (foto ou documento) e aguarde a confirmação.\n\n"
     "4️⃣ *Reportar link ou falar com suporte:*\n"
@@ -117,6 +118,18 @@ USUARIOS_VITALICIOS = _DADOS_INICIAIS["vitalicios"]
 USUARIOS_BANIDOS = _DADOS_INICIAIS["banidos"]
 PAGAMENTOS_PENDENTES = _DADOS_INICIAIS["pagamentos"]
 SESSAO = {}
+
+
+def formatar_local(item: dict) -> str:
+  uf = item.get("uf", "")
+  cidade = item.get("cidade", "")
+  bairro = item.get("bairro", "")
+  if uf == "BR" or cidade == "Todo o Brasil":
+    return "🇧🇷 Nível Brasil (Todo o Brasil)"
+  local = f"{cidade} - {uf}".strip(" -")
+  if bairro:
+    local = f"{bairro} ({local})"
+  return local
 
 
 def enviar_seguro(
@@ -525,9 +538,7 @@ def cb_verificar_pgto(call):
 
 
 def enviar_resumo_autor(chat_id: int, item: dict):
-  local = f"{item['cidade']} - {item['uf']}"
-  if item.get("bairro"):
-    local = f"{item['bairro']} ({local})"
+  local = formatar_local(item)
 
   legenda = (
       f"📋 *RESUMO DO CADASTRO ENVIADO* (`{item['id']}`)\n"
@@ -544,9 +555,7 @@ def enviar_resumo_autor(chat_id: int, item: dict):
 
 
 def enviar_card_moderacao(chat_id: int, item: dict):
-  local = f"{item['cidade']} - {item['uf']}"
-  if item.get("bairro"):
-    local = f"{item['bairro']} ({local})"
+  local = formatar_local(item)
 
   nome_autor = item.get("autor_nome") or "-"
   legenda = (
@@ -657,9 +666,7 @@ def cb_reportar_link(call):
       call.id, "Link reportado para a moderação!", show_alert=True
   )
 
-  local = f"{item['cidade']} - {item['uf']}"
-  if item.get("bairro"):
-    local = f"{item['bairro']} ({local})"
+  local = formatar_local(item)
 
   notificar_moderadores(
       f"🚨 LINK INVÁLIDO REPORTADO\n"
@@ -685,6 +692,9 @@ def teclado_escopo(modo: str, tipo: str):
       ),
       types.InlineKeyboardButton(
           "🏘️ Bairros", callback_data=f"escopo_{modo}_{tipo}_bairros"
+      ),
+      types.InlineKeyboardButton(
+          "🇧🇷 Nível Brasil", callback_data=f"escopo_{modo}_{tipo}_brasil"
       ),
       types.InlineKeyboardButton("⬅️ Menu Principal", callback_data="voltar_menu"),
   )
@@ -747,11 +757,24 @@ def escolher_escopo(call):
   if is_banido(call.from_user.id):
     return
   _, modo, tipo, escopo = call.data.split("_")
-  sessao = get_sessao(call.from_user.id)
+  uid = call.from_user.id
+  sessao = get_sessao(uid)
   sessao["modo"] = modo
   sessao["tipo"] = tipo
   sessao["escopo"] = escopo
   sessao.pop("filtro_categoria", None)
+
+  if escopo == "brasil":
+    sessao["uf"] = "BR"
+    sessao["cidade"] = "Todo o Brasil"
+    sessao["bairro"] = ""
+    if modo == "nav":
+      abrir_filtro_categoria_busca(call.message.chat.id, uid, sessao)
+    else:
+      enviar_escolha_tipo_local(
+          call.message.chat.id, "🇧🇷 Nível Brasil (Todo o Brasil)"
+      )
+    return
 
   markup = types.InlineKeyboardMarkup(row_width=5)
   markup.add(
@@ -776,7 +799,7 @@ def enviar_escolha_tipo_local(chat_id: int, local_label: str):
   )
   enviar_seguro(
       chat_id,
-      f"📍 *{local_label}*\n\nAdicionar nesta cidade:",
+      f"📍 *{local_label}*\n\nAdicionar nesta opção:",
       reply_markup=markup,
   )
 
@@ -843,8 +866,13 @@ def mostrar_resultados_busca(chat_id: int, uid: int, sessao: dict):
       for it in BANCO_ITENS.values()
       if it.get("status") == "aprovado"
       and it.get("tipo") == tipo
-      and it.get("uf") == uf
-      and (cidade == "Todo o Estado" or it.get("cidade") == cidade)
+      and (
+          cidade == "Todo o Brasil"
+          or (
+              it.get("uf") == uf
+              and (cidade == "Todo o Estado" or it.get("cidade") == cidade)
+          )
+      )
       and (not bairro or it.get("bairro", "").lower() == bairro.lower())
       and (
           not filtro_cat
@@ -853,18 +881,25 @@ def mostrar_resultados_busca(chat_id: int, uid: int, sessao: dict):
   ]
 
   if not encontrados:
-    cat_info = f" na categoria *{sessao.get('filtro_categoria')}*" if sessao.get("filtro_categoria") else ""
+    local_label = (
+        "🇧🇷 Nível Brasil"
+        if cidade == "Todo o Brasil"
+        else f"*{cidade} - {uf}*"
+    )
+    cat_info = (
+        f" na categoria *{sessao.get('filtro_categoria')}*"
+        if sessao.get("filtro_categoria")
+        else ""
+    )
     enviar_seguro(
         chat_id,
-        f"😕 Nenhum *{tipo}* aprovado encontrado em *{cidade} - {uf}*{cat_info} ainda.",
+        f"😕 Nenhum *{tipo}* aprovado encontrado em {local_label}{cat_info} ainda.",
         reply_markup=teclado_menu_principal(uid),
     )
     return
 
   for it in encontrados:
-    local = f"{it.get('cidade', '')} - {it.get('uf', '')}"
-    if it.get("bairro"):
-      local = f"{it['bairro']} ({local})"
+    local = formatar_local(it)
 
     legenda = (
         f"📌 *{str(it.get('tipo', '')).title()} ({it.get('plataforma', '')})*\n"
@@ -1179,9 +1214,7 @@ def teclado_painel_item(item_id: str):
 
 
 def enviar_painel_item(chat_id: int, item: dict):
-  local = f"{item['cidade']} - {item['uf']}"
-  if item.get("bairro"):
-    local = f"{item['bairro']} ({local})"
+  local = formatar_local(item)
 
   identificacao_mod = item.get("autor_user") or item.get("autor_nome") or "_Pendente_"
 
@@ -1619,5 +1652,14 @@ def receber_texto(message):
 
 
 if __name__ == "__main__":
+  print("Aguardando estabilização de instância anterior...")
+  time.sleep(4)
   print("Bot iniciado e aguardando mensagens...")
-  bot.infinity_polling(skip_pending=True)
+  while True:
+    try:
+      bot.infinity_polling(
+          skip_pending=True, timeout=20, long_polling_timeout=20
+      )
+    except Exception as e:
+      print("AVISO_POLLING:", e)
+      time.sleep(5)
