@@ -42,7 +42,7 @@ VALOR_VITALICIO = 3.50
 TEXTO_TUTORIAL = (
     "📖 *Como Usar o Diretório RedeGrupos*\n\n"
     "1️⃣ *Buscar Grupos, Canais e Bots:*\n"
-    "No menu principal, toque em *Grupos*, *Canais* ou *Bots*, escolha *Cidades*, *Estados* ou *Bairros*, selecione a *UF* e a *cidade* para ver os resultados aprovados.\n\n"
+    "No menu principal, toque em *Grupos*, *Canais* ou *Bots*, escolha *Cidades*, *Estados* ou *Bairros*, selecione a *UF*, a *cidade* e a *categoria* para ver os resultados aprovados.\n\n"
     "2️⃣ *Adicionar seu Grupo, Canal ou Bot:*\n"
     "Toque em *Adicionar Grupos*, *Adicionar Canal* ou *Adicionar Bots*, escolha o local e a plataforma, preencha categoria, *@usuario* ou nome completo, foto, descrição, regra e link, e envie para análise da moderação.\n\n"
     "3️⃣ *Acesso Vitalício (R$ 3,50):*\n"
@@ -751,6 +751,7 @@ def escolher_escopo(call):
   sessao["modo"] = modo
   sessao["tipo"] = tipo
   sessao["escopo"] = escopo
+  sessao.pop("filtro_categoria", None)
 
   markup = types.InlineKeyboardMarkup(row_width=5)
   markup.add(
@@ -780,11 +781,62 @@ def enviar_escolha_tipo_local(chat_id: int, local_label: str):
   )
 
 
+def abrir_filtro_categoria_busca(chat_id: int, uid: int, sessao: dict):
+  tipo = sessao.get("tipo", "grupo")
+  if tipo == "grupo":
+    sessao.pop("aguardando", None)
+    markup = types.InlineKeyboardMarkup(row_width=2)
+    markup.add(
+        types.InlineKeyboardButton(
+            "🌐 Todas as categorias", callback_data="buscacat_idx_TODAS"
+        )
+    )
+    for idx, cat in enumerate(CATEGORIAS_GRUPOS):
+      markup.add(
+          types.InlineKeyboardButton(cat, callback_data=f"buscacat_idx_{idx}")
+      )
+    markup.add(
+        types.InlineKeyboardButton("⬅️ Menu Principal", callback_data="voltar_menu")
+    )
+    bot.send_message(
+        chat_id,
+        "🏷️ *Filtrar por Categoria*\nEscolha uma categoria para ver os *Grupos*:",
+        parse_mode="Markdown",
+        reply_markup=markup,
+    )
+  else:
+    sessao["aguardando"] = "busca_categoria_livre"
+    rotulo = "Canais" if tipo == "canal" else "Bots"
+    bot.send_message(
+        chat_id,
+        f"🏷️ *Filtrar por Categoria*\nDigite a categoria para buscar *{rotulo}* (ou envie *todas* para ver todos):",
+        parse_mode="Markdown",
+    )
+
+
+@bot.callback_query_handler(
+    func=lambda call: call.data.startswith("buscacat_idx_")
+)
+def cb_busca_categoria_grupo(call):
+  bot.answer_callback_query(call.id)
+  uid = call.from_user.id
+  if is_banido(uid):
+    return
+  sessao = get_sessao(uid)
+  valor = call.data.replace("buscacat_idx_", "")
+  if valor == "TODAS":
+    sessao["filtro_categoria"] = ""
+  else:
+    sessao["filtro_categoria"] = CATEGORIAS_GRUPOS[int(valor)]
+  mostrar_resultados_busca(call.message.chat.id, uid, sessao)
+
+
 def mostrar_resultados_busca(chat_id: int, uid: int, sessao: dict):
   tipo = sessao.get("tipo")
   uf = sessao.get("uf")
   cidade = sessao.get("cidade")
   bairro = sessao.get("bairro", "")
+  filtro_cat = remover_acentos(sessao.get("filtro_categoria", "")).strip().lower()
 
   encontrados = [
       it
@@ -794,12 +846,17 @@ def mostrar_resultados_busca(chat_id: int, uid: int, sessao: dict):
       and it.get("uf") == uf
       and (cidade == "Todo o Estado" or it.get("cidade") == cidade)
       and (not bairro or it.get("bairro", "").lower() == bairro.lower())
+      and (
+          not filtro_cat
+          or filtro_cat in remover_acentos(it.get("categoria", "")).lower()
+      )
   ]
 
   if not encontrados:
+    cat_info = f" na categoria *{sessao.get('filtro_categoria')}*" if sessao.get("filtro_categoria") else ""
     enviar_seguro(
         chat_id,
-        f"😕 Nenhum *{tipo}* aprovado encontrado em *{cidade} - {uf}* ainda.",
+        f"😕 Nenhum *{tipo}* aprovado encontrado em *{cidade} - {uf}*{cat_info} ainda.",
         reply_markup=teclado_menu_principal(uid),
     )
     return
@@ -858,7 +915,7 @@ def escolher_uf(call):
     sessao["cidade"] = "Todo o Estado"
     sessao["bairro"] = ""
     if sessao.get("modo") == "nav":
-      mostrar_resultados_busca(call.message.chat.id, call.from_user.id, sessao)
+      abrir_filtro_categoria_busca(call.message.chat.id, call.from_user.id, sessao)
     else:
       enviar_escolha_tipo_local(call.message.chat.id, f"Estado {uf}")
     return
@@ -935,7 +992,7 @@ def cidade_selecionada(call):
 
   sessao["bairro"] = ""
   if sessao.get("modo") == "nav":
-    mostrar_resultados_busca(call.message.chat.id, call.from_user.id, sessao)
+    abrir_filtro_categoria_busca(call.message.chat.id, call.from_user.id, sessao)
   else:
     enviar_escolha_tipo_local(call.message.chat.id, f"{cidade} - {uf}")
 
@@ -1439,9 +1496,18 @@ def receber_texto(message):
     sessao["aguardando"] = None
     local = f"{sessao['bairro']} — {sessao['cidade']} - {sessao['uf']}"
     if sessao.get("modo") == "nav":
-      mostrar_resultados_busca(message.chat.id, uid, sessao)
+      abrir_filtro_categoria_busca(message.chat.id, uid, sessao)
     else:
       enviar_escolha_tipo_local(message.chat.id, local)
+    return
+
+  if aguardando == "busca_categoria_livre":
+    sessao["aguardando"] = None
+    if texto.lower() in ("todas", "todos", "*"):
+      sessao["filtro_categoria"] = ""
+    else:
+      sessao["filtro_categoria"] = texto
+    mostrar_resultados_busca(message.chat.id, uid, sessao)
     return
 
   item_id = sessao.get("item_id")
@@ -1466,7 +1532,7 @@ def receber_texto(message):
           message.chat.id, uid, item, sessao.get("username_tg_atual", "")
       )
     elif not item.get("autor_user"):
-      solicitar_autor_user(call_id := message.chat.id, uid, item, "")
+      solicitar_autor_user(message.chat.id, uid, item, "")
     else:
       sessao["aguardando"] = None
       enviar_painel_item(message.chat.id, item)
